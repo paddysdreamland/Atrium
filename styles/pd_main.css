@@ -1099,6 +1099,10 @@ button {
     pointer-events: none;
 }
 
+.colored-text {
+    color: rgb(var(--custom-color));
+}
+
 /* Character Showcase */
 .characters-wrapper {
     margin: 5px 0px;
