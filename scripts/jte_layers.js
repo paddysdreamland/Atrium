@@ -66,6 +66,11 @@ const LAYERS = {
     wallpaper: {
         "#wallpaper-holder": "active",
     },
+    // Small messages side by side instead of stacked. Combine it with whichever
+    // layout the scene uses: #layers=desktoponly,horizontalmessages
+    horizontalmessages: {
+        "#chat-wrapper": "chat-horizontalmessages",
+    },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

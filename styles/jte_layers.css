@@ -121,3 +121,47 @@
    overflow: hidden;
    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 50%, rgba(0, 0, 0, 0) calc(100% - 8px));
 }
+
+/* Horizontal Messages */
+
+/* Messages that share a row (jte_twitch_chat.js decides which) go side by side,
+   newest on the left. Wrapping is only for when the chat gets narrower
+   afterwards (layer switch, source resize): the row then splits instead of
+   running off the edge. */
+.chat-horizontalmessages .msg-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+/* A push swings a few px past where it settles (see slot-push). In a nearly
+   full row that must not count as "doesn't fit anymore". */
+.chat-horizontalmessages .msg-row:has(> .msg-slot-beside) {
+    flex-wrap: nowrap;
+}
+
+/* Joining a row: the slot opens sideways, so the messages already in the row
+   get pushed aside rather than down. The slide starts from behind the message
+   being pushed, or two arriving at the same moment would cross on the way in. */
+.chat-horizontalmessages .msg-slot-beside {
+    --slide-from: min(-200%, var(--ahead) - 100% - var(--msg-gap));
+    justify-content: flex-start;
+    animation: slot-push 0.8s ease-in-out forwards;
+}
+
+/* Same steps and timing as slot-slide, so the pushed messages move with the one
+   coming in, bounce included. The negative margin cancels out the slot's own
+   width, which leaves the others exactly where they were at 0%. max-height is
+   for messages a bit taller than the row, like ones with emoji in them. */
+@keyframes slot-push {
+    0% {
+        margin-right: calc(-1 * (var(--open-w) + var(--msg-gap)));
+    } 60% {
+        margin-right: 10px;
+        max-height: var(--open-h);
+    } 80% {
+        margin-right: -5px;
+    } 100% {
+        margin-right: 0px;
+        max-height: var(--open-h);
+    }
+}

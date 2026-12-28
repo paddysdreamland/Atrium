@@ -1,7 +1,7 @@
 // ─── Config ───────────────────────────────────────────────────────────────
 const CHANNEL = "paddysdreamland";
 const FALLBACK_COLOR = "rgb(192, 192, 192)";
-const MAX_ROWS = 40;   // a row is one message, or several small ones side by side
+const MAX_MESSAGES = 40;   // past this, the oldest are removed once they're out of view
 
 // ─── Helper Functions ───────────────────────────────────────────────────
 const CHAT_SOUND = new Audio("sounds/buttonrollover.wav");
@@ -194,14 +194,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ─── DOM Building ─────────────────────────────────────────────────────
     // The chat is a stack of rows, newest on top. Everything gets a row of its
-    // own, except a small regular message that fits next to the newest one(s) -
-    // that joins their row on the left and pushes them aside instead of down.
+    // own, except a small regular message that would fit next to the newest
+    // one(s) - that joins their row. This only decides what belongs together: a
+    // row is drawn as a plain stack, unless the horizontalmessages layer lays it
+    // out sideways. Grouping either way lets that layer be switched at any time.
     //
     // Two-helper entrance, nested INSIDE the row so its layout is never touched:
-    //   .msg-slot        (outer, the flex child) — OPEN. In a new row it opens
-    //                     vertically via max-height, which pushes the older rows
-    //                     down. Joining a row (.msg-slot-beside) it opens
-    //                     sideways via margin, which pushes its neighbours right.
+    //   .msg-slot        (outer, the flex child) — vertical OPEN via max-height,
+    //                     which pushes everything older down. With the layer on,
+    //                     one that joins a row (.msg-slot-beside) opens sideways
+    //                     via margin instead, which pushes its neighbours right.
     //   .msg-slot-inner  (inner) — horizontal SLIDE; the fully-assembled message
     //                     flies in from off the left edge. overflow stays visible.
     // Both opens are measured per message (not a fixed 9999px) so they animate
@@ -269,7 +271,7 @@ document.addEventListener("DOMContentLoaded", () => {
         reshrinkAll();
     }).observe(chatWrapper);
 
-    // Whether a message can go next to the ones already in a row. A push only
+    // Whether a message would fit next to the ones already in a row. A push only
     // animates the slot's margin, so slot widths are the settled ones even while
     // the row is still moving. Rounded up: a row that's over by a fraction of a
     // pixel would wrap.
@@ -280,6 +282,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const width = (el) => Math.ceil(el.getBoundingClientRect().width);
         const taken = [...row.children].reduce((sum, el) => sum + width(el) + gap, 0);
         return taken + width(slot) <= row.getBoundingClientRect().width;
+    }
+
+    function isOutOfView(row) {
+        const r = row.getBoundingClientRect();
+        const chat = chatWrapper.getBoundingClientRect();
+        return r.top >= chat.bottom || r.bottom <= chat.top;
     }
 
     function appendToChat(wrapper) {
@@ -339,8 +347,11 @@ document.addEventListener("DOMContentLoaded", () => {
             slot.removeEventListener("animationend", done);
         });
 
-        while (chatWrapper.children.length > MAX_ROWS) {
-            chatWrapper.removeChild(chatWrapper.lastChild);
+        // How much fits on screen depends on whether rows are side by side, so
+        // go by what can still be seen rather than by a fixed amount of rows.
+        const messages = chatWrapper.getElementsByClassName("msg-slot");
+        while (messages.length > MAX_MESSAGES && isOutOfView(chatWrapper.lastElementChild)) {
+            chatWrapper.lastElementChild.remove();
         }
     }
 
