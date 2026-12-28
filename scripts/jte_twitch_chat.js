@@ -1,7 +1,7 @@
 // ─── Config ───────────────────────────────────────────────────────────────
 const CHANNEL = "paddysdreamland";
 const FALLBACK_COLOR = "rgb(192, 192, 192)";
-const MAX_MESSAGES = 40;
+const MAX_ROWS = 40;   // a row is one message, or several small ones side by side
 
 // ─── Helper Functions ───────────────────────────────────────────────────
 const CHAT_SOUND = new Audio("sounds/buttonrollover.wav");
@@ -193,19 +193,28 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // ─── DOM Building ─────────────────────────────────────────────────────
-    // Two-helper entrance, nested INSIDE one flex child so the flex layout is
-    // never touched:
-    //   .msg-slot        (outer, the flex child) — vertical OPEN via max-height,
-    //                     which the column-reverse stack turns into an upward push.
+    // The chat is a stack of rows, newest on top. Everything gets a row of its
+    // own, except a small regular message that fits next to the newest one(s) -
+    // that joins their row on the left and pushes them aside instead of down.
+    //
+    // Two-helper entrance, nested INSIDE the row so its layout is never touched:
+    //   .msg-slot        (outer, the flex child) — OPEN. In a new row it opens
+    //                     vertically via max-height, which pushes the older rows
+    //                     down. Joining a row (.msg-slot-beside) it opens
+    //                     sideways via margin, which pushes its neighbours right.
     //   .msg-slot-inner  (inner) — horizontal SLIDE; the fully-assembled message
     //                     flies in from off the left edge. overflow stays visible.
-    // max-height is measured per message (not a fixed 9999px) so the open
-    // animates over the full duration instead of snapping.
+    // Both opens are measured per message (not a fixed 9999px) so they animate
+    // over the full duration instead of snapping.
     // A Range's bounding rect spans only the rendered line boxes, so its width
     // is the longest line after wrapping.
     // Every wrapping text block a message can have: chat and log content, and
     // the single line of a presence event.
     const FIT_SELECTOR = ".msg-content, .presence-text";
+
+    // What never shares a row: anything that isn't a regular message, and
+    // messages too long for a single line (.msg-long, set in appendToChat).
+    const SOLO_SELECTOR = ".presence-event, .log-event, .msg-highlight, .msg-firstmsg, .msg-bits, .msg-long";
 
     function shrinkToLines(el) {
         el.style.width = "";
@@ -234,13 +243,19 @@ document.addEventListener("DOMContentLoaded", () => {
             if (w > 0 && w < full) el.style.width = Math.ceil(w) + "px";
         });
 
-        // Slots still mid-open are heading for a height measured at the old
+        // Slots still mid-open are heading for a size measured at the old
         // width - re-aim them. Finished ones have no cap left to fix.
         chatWrapper.querySelectorAll(".msg-slot").forEach(slot => {
-            if (slot.style.maxHeight === "none") return;
-            const h = slot.querySelector(".msg-slot-inner > *")?.offsetHeight;
-            if (h > 0) slot.style.setProperty("--open-h", h + "px");
+            if (slot.style.maxHeight !== "none") aimOpen(slot);
         });
+    }
+
+    // Read the assembled message's natural size (forces layout) and feed it to
+    // the open. overflow is visible, so this is unaffected by max-height.
+    function aimOpen(slot) {
+        const { offsetWidth: w, offsetHeight: h } = slot.querySelector(".msg-slot-inner > *");
+        if (w > 0) slot.style.setProperty("--open-w", w + "px");
+        if (h > 0) slot.style.setProperty("--open-h", h + "px");
     }
 
     // Width only: height changes every time a message comes in, and the
@@ -254,6 +269,19 @@ document.addEventListener("DOMContentLoaded", () => {
         reshrinkAll();
     }).observe(chatWrapper);
 
+    // Whether a message can go next to the ones already in a row. A push only
+    // animates the slot's margin, so slot widths are the settled ones even while
+    // the row is still moving. Rounded up: a row that's over by a fraction of a
+    // pixel would wrap.
+    function canJoinRow(slot, row) {
+        if (slot.querySelector(SOLO_SELECTOR) || row.querySelector(SOLO_SELECTOR)) return false;
+
+        const gap = parseFloat(getComputedStyle(row).columnGap);
+        const width = (el) => Math.ceil(el.getBoundingClientRect().width);
+        const taken = [...row.children].reduce((sum, el) => sum + width(el) + gap, 0);
+        return taken + width(slot) <= row.getBoundingClientRect().width;
+    }
+
     function appendToChat(wrapper) {
         const slot = document.createElement("div");
         slot.classList.add("msg-slot");
@@ -262,22 +290,41 @@ document.addEventListener("DOMContentLoaded", () => {
         inner.classList.add("msg-slot-inner");
         inner.appendChild(wrapper);
         slot.appendChild(inner);
-        chatWrapper.prepend(slot);
+
+        // Every message starts in a new row, to be measured with the full width
+        // of the chat to itself.
+        const newestRow = chatWrapper.firstElementChild;
+        const row = document.createElement("div");
+        row.classList.add("msg-row");
+        row.appendChild(slot);
+        chatWrapper.prepend(row);
+
+        // Still at its full width here, so filling the row means it had to wrap.
+        if (slot.offsetWidth >= row.offsetWidth) wrapper.classList.add("msg-long");
 
         // Wrapped text leaves the wrapper at full available width, not the
         // longest line's — clamp each content block to its rendered lines.
         wrapper.querySelectorAll(FIT_SELECTOR).forEach(el => {
             shrinkToLines(el);
-            // Emotes have no width until loaded, so re-measure once they arrive.
+            // Emotes count as square until loaded, so re-measure once their real
+            // shape is known.
             el.querySelectorAll("img").forEach(img => {
                 if (!img.complete) img.addEventListener("load", () => shrinkToLines(el), { once: true });
             });
         });
 
-        // Read the assembled message's natural height (forces layout) and feed
-        // it to the open. overflow is visible, so this is unaffected by max-height.
-        const h = wrapper.offsetHeight;
-        if (h > 0) slot.style.setProperty("--open-h", h + "px");
+        aimOpen(slot);
+
+        if (newestRow && canJoinRow(slot, newestRow)) {
+            // How far the message it's about to push still has to go: 0 once
+            // it has settled, negative while it's flying in itself.
+            const ahead = newestRow.querySelector(".msg-slot-inner").getBoundingClientRect().left
+                        - newestRow.getBoundingClientRect().left;
+            slot.style.setProperty("--ahead", ahead + "px");
+            slot.classList.add("msg-slot-beside");
+            newestRow.prepend(slot);
+            row.remove();
+        }
 
         // Once the open finishes, drop the cap so the row tracks natural height
         // (guards against any later reflow being clipped by a stale max-height,
@@ -285,14 +332,14 @@ document.addEventListener("DOMContentLoaded", () => {
         // The animation itself has to go: a "forwards" fill outranks inline
         // styles in the cascade, so max-height:none alone would never apply.
         slot.addEventListener("animationend", function done(e) {
-            if (e.animationName === "slot-open") {
-                slot.style.animation = "none";
-                slot.style.maxHeight = "none";
-                slot.removeEventListener("animationend", done);
-            }
+            if (e.target !== slot) return;   // .msg-slot-inner's slide bubbles up
+            slot.style.animation = "none";
+            slot.style.maxHeight = "none";
+            slot.classList.remove("msg-slot-beside");
+            slot.removeEventListener("animationend", done);
         });
 
-        while (chatWrapper.children.length > MAX_MESSAGES) {
+        while (chatWrapper.children.length > MAX_ROWS) {
             chatWrapper.removeChild(chatWrapper.lastChild);
         }
     }
